@@ -1,0 +1,63 @@
+<meta charset="utf-8">
+<link rel="manifest" href="manifest.json"><meta name="viewport" content="width=device-width">
+<input id="k" type="password" placeholder="Anahtarı buraya yapıştır" style="font-size:22px;width:95%"><br><br>
+<button id="b" style="font-size:40px">Ziya'yı başlat</button>
+<p id="y" style="font-size:24px"></p>
+<script>
+const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+const r = new R(); r.lang = 'tr-TR';
+let mesgul = false;
+k.value = localStorage.anahtar || '';
+function dinle(){ if(!mesgul){ try{ r.start() }catch(e){} } }
+function konus(m){
+  mesgul = true; r.abort();
+  const u = new SpeechSynthesisUtterance(m); u.lang = 'tr-TR'; u.rate = 1.15; u.pitch = 0.85;
+  u.onend = () => { mesgul = false; dinle() };
+  speechSynthesis.speak(u);
+}
+async function sor(soru){
+  mesgul = true; r.abort();
+  try{
+    const c = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json', 'Authorization':'Bearer ' + localStorage.anahtar},
+      body: JSON.stringify({
+        model: 'openai/gpt-oss-20b', reasoning_effort: 'low',
+        messages: [
+          {role:'system', content:'Adın Ziya. Türkçe, kısa ve samimi cevap ver. İşaret veya liste kullanma.'},
+          {role:'user', content: soru}
+        ]
+      })
+    });
+    const d = await c.json();
+    if(!c.ok){ y.textContent = d.error.message; return konus('Bir hata oldu'); }
+    const cevap = d.choices[0].message.content.replace(/[*#]/g,'');
+    y.textContent = cevap;
+    konus(cevap);
+  }catch(e){ y.textContent = e.message; konus('Bağlanamadım'); }
+}
+function hava(){
+  navigator.geolocation.getCurrentPosition(async p => {
+    try{
+      const c = await fetch('https://api.open-meteo.com/v1/forecast?current=temperature_2m,precipitation&latitude=' + p.coords.latitude + '&longitude=' + p.coords.longitude);
+      const d = await c.json();
+      konus('Şu an ' + Math.round(d.current.temperature_2m) + ' derece' + (d.current.precipitation > 0 ? ', yağış var' : ', yağış yok'));
+    }catch(e){ konus('Hava durumunu alamadım'); }
+  }, () => konus('Konum izni gerekiyor'));
+}
+r.onresult = e => {
+  const s = e.results[0][0].transcript.toLocaleLowerCase('tr');
+  y.textContent = s;
+  if(s.includes('saat kaç')) konus('Saat ' + new Date().toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}));
+  else if(s.includes('youtube')) location.href = 'https://youtube.com';
+  else if(s.includes('hava')) hava();
+  else sor(s);
+};
+r.onerror = e => y.textContent = e.error;
+r.onend = () => setTimeout(dinle, 500);
+b.onclick = () => {
+  if(!k.value.trim()){ y.textContent = 'Önce anahtarı yapıştır'; return; }
+  localStorage.anahtar = k.value.trim();
+  konus('Hazırım');
+};
+</script>
